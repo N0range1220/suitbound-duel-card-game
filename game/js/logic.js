@@ -1,137 +1,128 @@
-// Suitbound Duel — pure game logic (no DOM). Loaded by the page as a
-// classic script and by the Node test suite via the export guard at the
-// bottom, so the exact rules that ship are the rules that get simulated.
+// Suitbound Duel — core settlement: card effects, duel state and the
+// resolution of a played card (tide, combinations, face-card abilities
+// and the intent counter all settle here). Deck helpers live in
+// js/deck.js, the tide cycle in js/tide.js, combinations in js/combos.js
+// and the Tidekeeper's brain in js/opponent.js. Pure logic, no DOM, so
+// the Node test suite simulates exactly the rules that ship.
 
 'use strict';
 
-var SUITS = [
-  { s: '♠', name: 'Spades',   red: false, verb: 'strike' },
-  { s: '♥', name: 'Hearts',   red: true,  verb: 'heal' },
-  { s: '♦', name: 'Diamonds', red: true,  verb: 'shield' },
-  { s: '♣', name: 'Clubs',    red: false, verb: 'strike + draw' }
-];
-var RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
-var MAX_LIFE = 20;
-var HAND_LIMIT = 7;
-var RESONANCE_BONUS = 2; // second card of a suit in one turn hits harder
+var COUNTER_DAMAGE = 2; // reflected when a ♦ answers a Strike intent
+var SURGE_BONUS = 4;    // extra damage on the Tidekeeper's Surge card
 
-function rankValue(rank) {
-  if (rank === 'A') return 11;
-  if (rank === 'K') return 10;
-  if (rank === 'Q') return 9;
-  if (rank === 'J') return 8;
-  return parseInt(rank, 10);
-}
-
-function cardCost(card) {
-  var v = rankValue(card.rank);
-  if (v <= 4) return 1;
-  if (v <= 7) return 2;
-  if (v <= 10) return 3;
-  return 4;
-}
-
-// Base effect of a card before resonance. Face cards carry a bonus on top
-// of their suit effect; the Ace is the strongest card in the deck.
+// Base effect of a card before tide and combination bonuses. The suit
+// sets the main effect; face cards add a distinct ability on top:
+//   J — steals 2 shield from the opponent and draws a card
+//   Q — strikes and shields at once (a duelist's guard)
+//   K — strikes and heals (a duelist's rally)
+//   A — the great strike: heavy damage plus healing
 function cardEffect(card) {
   var v = rankValue(card.rank);
-  var e = { dmg: 0, heal: 0, shield: 0, draw: 0 };
+  var e = { dmg: 0, heal: 0, shield: 0, draw: 0, steal: 0 };
   if (card.suit === 0) e.dmg = v;                        // spades strike
-  if (card.suit === 1) e.heal = Math.max(2, v - 3);     // hearts heal
-  if (card.suit === 2) e.shield = v;                    // diamonds shield
+  if (card.suit === 1) e.heal = Math.max(2, v - 3);      // hearts heal
+  if (card.suit === 2) e.shield = v;                     // diamonds shield
   if (card.suit === 3) { e.dmg = Math.max(1, v - 4); e.draw = 1; } // clubs
-  if (card.rank === 'J') e.draw += 1;
-  if (card.rank === 'Q') e.shield += 4;
-  if (card.rank === 'K') e.dmg += 2;
+  if (card.rank === 'J') { e.steal = 2; e.draw += 1; }
+  if (card.rank === 'Q') { e.dmg += 2; e.shield += 4; }
+  if (card.rank === 'K') { e.dmg += 2; e.heal += 3; }
   if (card.rank === 'A') { e.dmg += 3; e.heal += 3; }
   return e;
 }
 
-// The card's main number: what resonance raises.
+// The card's main number: the stat that tide and combination bonuses
+// raise. Damage first, then healing, then shield.
 function mainStat(effect) {
   if (effect.dmg > 0) return 'dmg';
   if (effect.heal > 0) return 'heal';
   return 'shield';
 }
 
-// Effect as it resolves when `suitPlaysThisTurn` cards of this suit were
-// already played by the same duelist this turn.
-function resolvedEffect(card, suitPlaysThisTurn) {
+// Effect as it resolves in a concrete game state: base effect plus the
+// current tide bonus, the resonance chain and the pair bonus, all
+// applied to the main number. `tracker` is the caster's turn tracker;
+// when omitted a fresh one is assumed (no combinations in progress).
+function resolvedEffect(g, caster, card) {
   var e = cardEffect(card);
-  var resonance = suitPlaysThisTurn > 0;
-  if (resonance) e[mainStat(e)] += RESONANCE_BONUS;
-  e.resonance = resonance;
+  var tracker = caster && caster.tracker ? caster.tracker : newTurnTracker();
+  var combo = evaluateCombos(tracker, card);
+  var tide = g ? tideBonusForCard(g.round, card) : 0;
+  var stat = mainStat(e);
+  e[stat] += tide + combo.resonance + combo.pairBonus;
+  if (combo.pair) e.draw += PAIR_DRAW;
+  e.tideBonus = tide;
+  e.combo = combo;
+  e.resonance = combo.resonance > 0;
   return e;
 }
 
+// Compact effect line printed on the card face, e.g. "DMG 12 · SHD 4"
+// or "STEAL 2 · DRAW +1". Kept short so it stays readable on the card.
 function effectText(card) {
   var e = cardEffect(card);
   var parts = [];
   if (e.dmg) parts.push('DMG ' + e.dmg);
   if (e.heal) parts.push('HEAL ' + e.heal);
   if (e.shield) parts.push('SHD ' + e.shield);
+  if (e.steal) parts.push('STEAL ' + e.steal);
   if (e.draw) parts.push('DRAW +' + e.draw);
   return parts.join(' · ');
 }
 
-function cardLabel(card) {
-  return card.rank + SUITS[card.suit].s;
+// Full preview line for a card in the current state, including the tide
+// and combination bonuses it would gain if played now. The renderer
+// shows this under the selected card so every bonus is legible.
+function previewText(g, caster, card) {
+  var e = resolvedEffect(g, caster, card);
+  var parts = [];
+  if (e.dmg) parts.push('DMG ' + e.dmg);
+  if (e.heal) parts.push('HEAL ' + e.heal);
+  if (e.shield) parts.push('SHD ' + e.shield);
+  if (e.steal) parts.push('STEAL ' + e.steal);
+  if (e.draw) parts.push('DRAW +' + e.draw);
+  var notes = [];
+  if (e.tideBonus) notes.push('tide +' + e.tideBonus);
+  if (e.combo.resonanceLevel >= 2) notes.push('resonance x' + e.combo.resonanceLevel);
+  if (e.combo.pair) notes.push('pair');
+  if (e.combo.spectrum) notes.push('spectrum +' + SPECTRUM_DAMAGE);
+  return parts.join(' · ') + (notes.length ? ' (' + notes.join(', ') + ')' : '');
 }
 
-function buildDeck() {
-  var deck = [];
-  for (var s = 0; s < 4; s++) {
-    for (var i = 0; i < RANKS.length; i++) deck.push({ suit: s, rank: RANKS[i] });
-  }
-  return deck; // one standard 52-card deck, split between the duelists
-}
-
-function shuffle(deck, rng) {
-  var rand = rng || Math.random;
-  for (var i = deck.length - 1; i > 0; i--) {
-    var j = Math.floor(rand() * (i + 1));
-    var t = deck[i]; deck[i] = deck[j]; deck[j] = t;
-  }
-  return deck;
-}
-
+// One duelist: life, shield, hand, deck, energy and the per-turn
+// combination tracker. `energyBonusNext` carries a Spectrum reward
+// into the following turn.
 function newDuelist(deck) {
   return {
     hp: MAX_LIFE, max: MAX_LIFE, shield: 0,
     hand: [], deck: deck, discard: [],
-    energy: 3, maxEnergy: 3, suitsThisTurn: [0, 0, 0, 0]
+    energy: 3, maxEnergy: 3, energyBonusNext: 0,
+    tracker: newTurnTracker()
   };
 }
 
-// A fresh duel. The Tidekeeper starts behind a 3-point tide shield, which
-// offsets the first-move advantage (balance-tuned in simulation: the
-// greedy-player win rate lands in the mid-fifties).
+// A fresh duel. The 52-card deck is split 26/26; both duelists draw
+// five. The Tidekeeper starts behind a 7-point tide shield, which
+// offsets the first-move advantage and the player's Counter read
+// (balance-tuned in simulation), and its first intent is revealed
+// before the player commits a card.
 function newDuel(rng, scoreMe, scoreOpp) {
-  var deck = shuffle(buildDeck(), rng);
+  var deck = shuffleDeck(buildDeck(), rng);
   var g = {
-    round: 1, turn: 'me', over: false, winner: null,
+    round: 1, turn: 'me', over: false, winner: null, rng: rng || null,
     me: newDuelist(deck.slice(0, 26)),
     opp: newDuelist(deck.slice(26)),
     scoreMe: scoreMe || 0, scoreOpp: scoreOpp || 0,
-    played: null, playedBy: null, cardsPlayed: 0, biggestHit: 0
+    playedMe: null, playedOpp: null,
+    cardsPlayed: 0, biggestHit: 0, biggestCombo: 0,
+    oppIntent: null, surgeArmed: false
   };
-  g.opp.shield = 3;
+  g.opp.shield = 7;
   for (var i = 0; i < 5; i++) { drawCard(g.me, rng); drawCard(g.opp, rng); }
+  g.oppIntent = chooseTidekeeperIntent(g, rng);
   return g;
 }
 
-function drawCard(p, rng) {
-  if (p.hand.length >= HAND_LIMIT) return null;
-  if (p.deck.length === 0) {
-    if (p.discard.length === 0) return null;
-    p.deck = shuffle(p.discard.splice(0), rng);
-  }
-  var c = p.deck.pop();
-  p.hand.push(c);
-  return c;
-}
-
-// Shield absorbs first; returns how much got through.
+// Shield absorbs first; returns how much damage got through to life.
 function applyDamage(target, dmg) {
   var absorbed = Math.min(target.shield, dmg);
   target.shield -= absorbed;
@@ -140,28 +131,84 @@ function applyDamage(target, dmg) {
   return { absorbed: absorbed, dealt: dealt };
 }
 
-// Resolve one played card. Mutates caster/target; returns a report the UI
-// turns into log lines and floating numbers.
+// Heal a duelist, capped at max life; returns the amount actually healed.
+function applyHeal(p, amount) {
+  var before = p.hp;
+  p.hp = Math.min(p.max, p.hp + amount);
+  return p.hp - before;
+}
+
+// Whether a card answers the Tidekeeper's revealed intent: playing a
+// Diamonds card while a Strike (or Surge) is telegraphed reflects
+// COUNTER_DAMAGE back at the Tidekeeper, once per turn.
+function isCounterPlay(g, caster, card) {
+  if (caster !== g.me) return false;
+  if (card.suit !== 2) return false;
+  if (!g.oppIntent) return false;
+  if (g.oppIntent.id !== 'strike' && g.oppIntent.id !== 'surge') return false;
+  return !caster.tracker.counterUsed;
+}
+
+// Resolve one played card in full: tide and combination bonuses, the
+// Jack's shield steal, Spectrum damage and energy, the intent counter
+// and the Tidekeeper's Surge bonus. Mutates caster/target and returns a
+// report the UI turns into log lines, banners and floating numbers.
 function resolveCard(g, caster, target, card) {
-  var e = resolvedEffect(card, caster.suitsThisTurn[card.suit]);
-  caster.suitsThisTurn[card.suit]++;
-  var report = { effect: e, dealt: 0, absorbed: 0, healed: 0, drew: 0 };
+  var e = resolvedEffect(g, caster, card);
+  var report = {
+    effect: e, dealt: 0, absorbed: 0, healed: 0, drew: 0,
+    stolen: 0, spectrumDealt: 0, counterDealt: 0, surge: false
+  };
+
+  // Surge: the Tidekeeper's telegraphed big strike hits harder.
+  if (caster === g.opp && g.surgeArmed && e.dmg > 0) {
+    e.dmg += SURGE_BONUS;
+    report.surge = true;
+    g.surgeArmed = false;
+  }
+
+  // Jack: steal shield before striking, so the strike lands deeper.
+  if (e.steal > 0) {
+    report.stolen = Math.min(target.shield, e.steal);
+    target.shield -= report.stolen;
+    caster.shield += report.stolen;
+  }
+
   if (e.dmg > 0) {
     var r = applyDamage(target, e.dmg);
     report.dealt = r.dealt;
     report.absorbed = r.absorbed;
     if (caster === g.me && r.dealt > g.biggestHit) g.biggestHit = r.dealt;
   }
-  if (e.heal > 0) {
-    var before = caster.hp;
-    caster.hp = Math.min(caster.max, caster.hp + e.heal);
-    report.healed = caster.hp - before;
-  }
+  if (e.heal > 0) report.healed = applyHeal(caster, e.heal);
   if (e.shield > 0) caster.shield += e.shield;
-  for (var i = 0; i < e.draw; i++) { if (drawCard(caster)) report.drew++; }
+
+  // Spectrum: completing three suits burns the opponent and banks
+  // energy for the caster's next turn.
+  if (e.combo.spectrum) {
+    var sr = applyDamage(target, SPECTRUM_DAMAGE);
+    report.spectrumDealt = sr.dealt;
+    caster.energyBonusNext += SPECTRUM_ENERGY;
+    if (caster === g.me && sr.dealt > g.biggestHit) g.biggestHit = sr.dealt;
+  }
+
+  // Counter: a Diamonds answer to a telegraphed strike reflects damage.
+  if (isCounterPlay(g, caster, card)) {
+    var cr = applyDamage(target, COUNTER_DAMAGE);
+    report.counterDealt = cr.dealt;
+    caster.tracker.counterUsed = true;
+  }
+
+  for (var i = 0; i < e.draw; i++) { if (drawCard(caster, g.rng)) report.drew++; }
+
+  var comboSize = e.combo.resonanceLevel + (e.combo.pair ? 1 : 0) + (e.combo.spectrum ? 1 : 0);
+  if (caster === g.me && comboSize > g.biggestCombo) g.biggestCombo = comboSize;
+
+  recordPlay(caster.tracker, card);
   return report;
 }
 
+// 'me', 'opp' or null while the duel is still running.
 function duelWinner(g) {
   if (g.opp.hp <= 0) return 'me';
   if (g.me.hp <= 0) return 'opp';
@@ -169,124 +216,43 @@ function duelWinner(g) {
 }
 
 // Both duelists' energy caps grow together when a new round begins, so
-// neither side is ever a step ahead; a turn start only refills energy,
-// resets the resonance counters and draws two cards.
+// neither side is ever a step ahead of the other.
 function growEnergy(g) {
   g.me.maxEnergy = Math.min(6, g.me.maxEnergy + 1);
   g.opp.maxEnergy = Math.min(6, g.opp.maxEnergy + 1);
 }
 
+// Start a duelist's turn: refill energy (plus any banked Spectrum
+// bonus), reset the combination tracker and draw two cards.
 function startTurn(p, rng) {
-  p.energy = p.maxEnergy;
-  p.suitsThisTurn = [0, 0, 0, 0];
+  p.energy = p.maxEnergy + p.energyBonusNext;
+  p.energyBonusNext = 0;
+  p.tracker = newTurnTracker();
   drawCard(p, rng);
   drawCard(p, rng);
 }
 
-// How good a card looks to the Tidekeeper right now, from public state
-// only (its own hand, both life totals and shields). Lethal damage and
-// resonance are valued; healing matters most when its life runs low.
-function aiCardScore(g, card) {
-  var e = resolvedEffect(card, g.opp.suitsThisTurn[card.suit]);
-  var through = Math.max(0, e.dmg - g.me.shield);
-  var soaked = Math.min(e.dmg, g.me.shield); // stripping shield still counts
-  var score = through * 2 + soaked * 0.8;
-  if (e.dmg > 0 && through >= g.me.hp) score += 100; // lethal: take it
-  score += e.heal * (g.opp.hp <= 8 ? 2.2 : 0.6);
-  score += e.shield * 0.7;
-  score += e.draw * 1.2;
-  if (e.resonance) score += 1;
-  return score;
-}
-
-// Index of the Tidekeeper's next card, or -1 to end its turn. It plays at
-// most three cards a turn, and holds a pure heal while at full life.
-function aiChooseCard(g) {
-  var best = -1, bestScore = 0;
-  for (var i = 0; i < g.opp.hand.length; i++) {
-    var c = g.opp.hand[i];
-    if (cardCost(c) > g.opp.energy) continue;
-    var e = cardEffect(c);
-    if (e.dmg === 0 && e.shield === 0 && e.draw === 0 && g.opp.hp >= g.opp.max) continue;
-    var s = aiCardScore(g, c);
-    if (s > bestScore) { bestScore = s; best = i; }
-  }
-  return best;
-}
-
-// The greedy policy the balance simulations use for the human side: the
-// same valuation shape as the Tidekeeper's, from the player's seat.
-function greedyChooseCard(g) {
-  var best = -1, bestScore = 0;
-  for (var i = 0; i < g.me.hand.length; i++) {
-    var c = g.me.hand[i];
-    if (cardCost(c) > g.me.energy) continue;
-    var e = resolvedEffect(c, g.me.suitsThisTurn[c.suit]);
-    var through = Math.max(0, e.dmg - g.opp.shield);
-    var soaked = Math.min(e.dmg, g.opp.shield);
-    if (e.dmg === 0 && e.shield === 0 && e.draw === 0 && g.me.hp >= g.me.max) continue;
-    var s = through * 2 + soaked * 0.8
-      + e.heal * (g.me.hp <= 8 ? 2.2 : 0.6)
-      + e.shield * 0.7 + e.draw * 1.2 + (e.resonance ? 1 : 0);
-    if (e.dmg > 0 && through >= g.opp.hp) s += 100;
-    if (s > bestScore) { bestScore = s; best = i; }
-  }
-  return best;
-}
-
-// One full simulated duel: greedy player vs the Tidekeeper AI. Used by the
-// balance tests; the 400-turn cap proves no duel can stall forever.
-function simulateGame(rng) {
-  var g = newDuel(rng, 0, 0);
-  var turns = 0;
-  while (!g.over && turns < 400) {
-    turns++;
-    var guard = 0;
-    while (guard++ < 20) {
-      var mi = greedyChooseCard(g);
-      if (mi < 0) break;
-      var mc = g.me.hand[mi];
-      g.me.energy -= cardCost(mc);
-      g.me.hand.splice(mi, 1);
-      g.me.discard.push(mc);
-      resolveCard(g, g.me, g.opp, mc);
-      if (duelWinner(g)) break;
-    }
-    if (duelWinner(g)) break;
-    startTurn(g.opp, rng);
-    guard = 0;
-    var oppPlays = 0;
-    while (guard++ < 20 && oppPlays < 3) {
-      var oi = aiChooseCard(g);
-      if (oi < 0) break;
-      var oc = g.opp.hand[oi];
-      g.opp.energy -= cardCost(oc);
-      g.opp.hand.splice(oi, 1);
-      g.opp.discard.push(oc);
-      resolveCard(g, g.opp, g.me, oc);
-      oppPlays++;
-      if (duelWinner(g)) break;
-    }
-    if (duelWinner(g)) break;
-    g.round++;
-    growEnergy(g);
-    startTurn(g.me, rng);
-  }
-  g.winner = duelWinner(g);
-  g.over = g.winner !== null;
-  return { winner: g.winner, rounds: g.round, turns: turns, meHp: g.me.hp, oppHp: g.opp.hp };
+// Begin a new round: grow energy, refresh the player's turn and reveal
+// the Tidekeeper's next intent so the player can plan against it.
+function beginRound(g, rng) {
+  g.round++;
+  growEnergy(g);
+  startTurn(g.me, rng);
+  g.turn = 'me';
+  g.oppIntent = chooseTidekeeperIntent(g, rng);
+  g.surgeArmed = g.oppIntent.id === 'surge';
 }
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
-    SUITS: SUITS, RANKS: RANKS, MAX_LIFE: MAX_LIFE, HAND_LIMIT: HAND_LIMIT,
-    RESONANCE_BONUS: RESONANCE_BONUS,
-    rankValue: rankValue, cardCost: cardCost, cardEffect: cardEffect,
-    resolvedEffect: resolvedEffect, effectText: effectText, cardLabel: cardLabel,
-    buildDeck: buildDeck, shuffle: shuffle, newDuel: newDuel,
-    drawCard: drawCard, applyDamage: applyDamage, resolveCard: resolveCard,
-    duelWinner: duelWinner, startTurn: startTurn, growEnergy: growEnergy,
-    aiChooseCard: aiChooseCard, aiCardScore: aiCardScore,
-    greedyChooseCard: greedyChooseCard, simulateGame: simulateGame
+    COUNTER_DAMAGE: COUNTER_DAMAGE, SURGE_BONUS: SURGE_BONUS,
+    cardEffect: cardEffect, mainStat: mainStat,
+    resolvedEffect: resolvedEffect, effectText: effectText,
+    previewText: previewText,
+    newDuelist: newDuelist, newDuel: newDuel,
+    applyDamage: applyDamage, applyHeal: applyHeal,
+    isCounterPlay: isCounterPlay, resolveCard: resolveCard,
+    duelWinner: duelWinner, growEnergy: growEnergy,
+    startTurn: startTurn, beginRound: beginRound
   };
 }
