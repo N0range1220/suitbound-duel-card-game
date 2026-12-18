@@ -19,7 +19,7 @@ body {
   text-align: center;
   min-height: 756px;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  padding: 24px 20px;
+  padding: 14px 20px;
   background: radial-gradient(ellipse at 50% 28%, #175263 0%, #0d2f3a 55%, #081a20 100%);
   border: 3px solid #c9a44c;
   border-radius: 18px;
@@ -35,41 +35,62 @@ body {
   background: radial-gradient(ellipse at 50% 30%, #123a4a 0%, #0a2432 55%, #050f16 100%);
   border-color: #5f8296;
 }
-.titleSuits { font-size: 30px; letter-spacing: 14px; color: #c9a44c; margin-bottom: 4px; }
+.titleSuits { font-size: 26px; letter-spacing: 14px; color: #c9a44c; margin-bottom: 2px; }
 #titleScreen h1, #endScreen h1 {
-  font-size: 64px; letter-spacing: 3px; color: #f6d67c;
+  font-size: 52px; letter-spacing: 3px; color: #f6d67c;
   text-shadow: 0 3px 0 #7a5b14, 0 8px 22px rgba(0, 0, 0, .6);
 }
 #endScreen.lose h1 { color: #cfe3ee; text-shadow: 0 3px 0 #33505f, 0 8px 22px rgba(0, 0, 0, .6); }
-.sub { font-size: 19px; color: #bfe3ea; margin: 8px 0 2px; font-style: italic; }
+.sub { font-size: 18px; color: #bfe3ea; margin: 6px 0 2px; font-style: italic; }
 
 /* Hero cards fan out on the title screen. */
-.titleCards { display: flex; justify-content: center; gap: 14px; margin: 18px 0 14px; }
+.titleCards { display: flex; justify-content: center; gap: 14px; margin: 8px 0 4px; }
+.titleCards .card.heroCard { width: 112px; height: 157px; }
+.titleCards .card.heroCard .pip { font-size: 58px; }
+.titleCards .card.heroCard .fx { bottom: 34px; font-size: 12.5px; }
+
+/* The oath choice: three sworn paths, the chosen one lit gold. */
+.oathTitle { font-size: 17px; font-weight: bold; letter-spacing: 2px; color: #f6d67c; margin-top: 6px; }
+.oathTitle span { font-size: 12.5px; color: #8fb6c0; letter-spacing: 0; }
+.oathRow { display: flex; gap: 12px; justify-content: center; margin: 6px 0 9px; }
+.oathCard {
+  width: 222px; padding: 7px 12px 8px; cursor: pointer; text-align: center;
+  background: rgba(0, 0, 0, .32); border: 2px solid rgba(201, 164, 76, .5);
+  border-radius: 12px; color: #e9dfc4; transition: transform .12s ease;
+}
+.oathCard:hover { transform: translateY(-3px); }
+.oathCard.selected {
+  border-color: #f6d67c; background: rgba(122, 91, 20, .45);
+  box-shadow: 0 0 0 2px #f6d67c, 0 0 22px rgba(255, 215, 106, .55);
+}
+.oathIcon { font-size: 24px; line-height: 1.15; }
+.oathName { font-size: 18px; font-weight: bold; letter-spacing: 1.5px; color: #fff3cf; }
+.oathText { font-size: 13.5px; color: #ffe9a8; margin-top: 3px; line-height: 1.35; }
 .titleCards .card:nth-child(1) { transform: rotate(-6deg) translateY(6px); }
 .titleCards .card:nth-child(2) { transform: rotate(-2deg); }
 .titleCards .card:nth-child(3) { transform: rotate(2deg); }
 .titleCards .card:nth-child(4) { transform: rotate(6deg) translateY(6px); }
 
-.featureChips { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin: 4px 0 16px; }
+.featureChips { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin: 0 0 10px; max-width: 760px; }
 .featureChip {
-  font-size: 15px; color: #f6d67c;
+  font-size: 14px; color: #f6d67c;
   background: rgba(0, 0, 0, .35); border: 1.5px solid #c9a44c;
-  border-radius: 999px; padding: 7px 16px;
+  border-radius: 999px; padding: 6px 14px;
 }
 .featureChip b { color: #fff3cf; }
 
 .bigBtn {
   font-family: inherit; font-size: 22px; font-weight: bold; letter-spacing: 1px;
   background: linear-gradient(#e8c65a, #b98c22); color: #2a1d03;
-  border: 2px solid #f6d67c; border-radius: 12px; padding: 13px 42px; cursor: pointer;
+  border: 2px solid #f6d67c; border-radius: 12px; padding: 11px 40px; cursor: pointer;
   box-shadow: 0 6px 0 #7a5b14, 0 12px 24px rgba(0, 0, 0, .45);
   position: relative; z-index: 3;
 }
 .bigBtn:hover { filter: brightness(1.08); }
 .rules {
-  max-width: 720px; margin: 18px auto 0; text-align: left;
+  max-width: 760px; margin: 11px auto 0; text-align: left;
   background: rgba(0, 0, 0, .28); border: 1px solid rgba(201, 164, 76, .4);
-  border-radius: 12px; padding: 13px 20px; font-size: 15px; line-height: 1.6; color: #e9dfc4;
+  border-radius: 12px; padding: 10px 18px; font-size: 13.5px; line-height: 1.48; color: #e9dfc4;
 }
 .rules b { color: #f6d67c; }
 #endText { font-size: 20px; color: #bfe3ea; margin: 12px 0 8px; position: relative; z-index: 3; }
@@ -177,8 +198,18 @@ body {
 
 .handRow { display: flex; align-items: center; }
 .hand { display: flex; justify-content: center; gap: 10px; flex: 1; padding: 4px 0 0; }
-#oppHand { min-height: 76px; }
-#myHand { min-height: 146px; padding-top: 10px; }
+#oppHand { min-height: 84px; }
+#myHand { min-height: 138px; padding-top: 8px; }
+
+/* The player's oath chip and taken-fate line in the YOU name row. */
+.oathChip {
+  font-size: 13.5px; font-weight: bold; letter-spacing: .5px; color: #2a1d03;
+  background: linear-gradient(#ffe89a, #e8c65a); border: 1.5px solid #f6d67c;
+  border-radius: 999px; padding: 2px 11px; white-space: nowrap;
+}
+.oathChip:empty { display: none; }
+.fateLine { font-size: 13px; font-style: italic; color: #ffe9a8; white-space: nowrap; }
+.fateLine:empty { display: none; }
 .pileInfo { font-size: 13.5px; color: #bfe3ea; min-width: 150px; text-align: right; }
 
 /* ---------- Cards ---------- */
@@ -196,9 +227,9 @@ body {
 }
 .card .corner {
   position: absolute; top: 4px; left: 6px; text-align: center;
-  font-size: 21px; font-weight: bold; line-height: 1.02; color: var(--suit);
+  font-size: 23px; font-weight: bold; line-height: 1.02; color: var(--suit);
 }
-.card .corner span { display: block; font-size: 17px; }
+.card .corner span { display: block; font-size: 18px; }
 .card .corner.br { top: auto; left: auto; bottom: 4px; right: 6px; transform: rotate(180deg); }
 .card .pip {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
@@ -206,7 +237,7 @@ body {
 }
 .card .fx {
   position: absolute; bottom: 31px; left: 3px; right: 3px; text-align: center;
-  font-size: 12.5px; font-weight: bold; color: #2b2b2b; line-height: 1.3;
+  font-size: 13.5px; font-weight: bold; color: #2b2b2b; line-height: 1.3;
 }
 .card .cost {
   position: absolute; top: 4px; right: 4px; width: 29px; height: 29px; border-radius: 50%;
@@ -219,12 +250,25 @@ body {
   font-size: 9.5px; font-weight: bold; border-radius: 6px; padding: 1px 5px;
   border: 1px solid rgba(0, 0, 0, .35); white-space: nowrap;
 }
+.revealedTag { background: #7c1d2e; color: #ffe9a8; }
 .tideTag { background: #2e7fb8; color: #fff; }
 .counterTag { background: #e0671e; color: #fff; }
 .resTag { background: #ffd76a; color: #2a1d03; }
 .card.back { background: repeating-linear-gradient(45deg, #7c1d2e 0 8px, #5f1421 8px 16px); border-color: #c9a44c; }
 .card.back .pip { color: #f6d67c; font-size: 28px; padding-bottom: 0; }
 .card.mini { width: 54px; height: 76px; }
+/* The Tidekeeper's revealed card: a small face-up card among the backs,
+   rank and suit large enough to read at thumbnail size. */
+.card.miniFace { width: 58px; height: 82px; border-width: 3px; box-shadow: 0 0 0 2px #f6d67c, 0 0 14px rgba(255, 215, 106, .7), 0 5px 12px rgba(0, 0, 0, .4); }
+.card.miniFace .corner { font-size: 16px; top: 3px; left: 4px; }
+.card.miniFace .corner span { font-size: 13px; }
+.card.miniFace .corner.br { display: none; }
+.card.miniFace .pip { font-size: 30px; padding-bottom: 14px; }
+.card.miniFace .fx { display: none; }
+.card.miniFace .watermark { font-size: 64px; }
+.card.miniFace .cost { width: 20px; height: 20px; font-size: 12px; top: 3px; right: 3px; }
+.card.miniFace .tags { top: auto; bottom: 4px; left: 50%; transform: translateX(-50%); }
+.card.miniFace .tag { font-size: 8.5px; padding: 1px 4px; }
 .card.playable { cursor: pointer; transition: transform .15s ease; }
 .card.playable:hover { transform: translateY(-12px); }
 .card.selected { transform: translateY(-16px); outline: 3px solid #f6d67c; }
@@ -314,9 +358,9 @@ button.act:disabled { opacity: .45; cursor: default; }
 button.ghost { background: transparent; color: #f6d67c; }
 button.small { font-size: 14px; padding: 6px 14px; }
 #log {
-  margin-top: 6px; background: rgba(0, 0, 0, .32); border: 1px solid rgba(201, 164, 76, .35);
-  border-radius: 10px; padding: 6px 14px; font-size: 14px; line-height: 1.5;
-  height: 64px; overflow: hidden; color: #e9dfc4;
+  margin-top: 5px; background: rgba(0, 0, 0, .32); border: 1px solid rgba(201, 164, 76, .35);
+  border-radius: 10px; padding: 5px 14px; font-size: 13.5px; line-height: 1.45;
+  height: 70px; overflow: hidden; color: #e9dfc4;
 }
 #log .good { color: #9be29b; }
 #log .bad { color: #f2a0a0; }
@@ -337,7 +381,38 @@ button.small { font-size: 14px; padding: 6px 14px; }
 #fxLayer { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
 .floatNum {
   position: absolute; font-size: 34px; font-weight: bold; pointer-events: none;
-  animation: floatUp 1.15s ease forwards; text-shadow: 0 2px 6px rgba(0, 0, 0, .7);
+  animation: floatUp 1.15s ease forwards;
+  text-shadow: 2px 0 0 rgba(0, 0, 0, .65), -2px 0 0 rgba(0, 0, 0, .65),
+    0 2px 0 rgba(0, 0, 0, .65), 0 -2px 0 rgba(0, 0, 0, .65),
+    0 3px 10px rgba(0, 0, 0, .85);
 }
 .floatNum.sticky { animation: none; opacity: 1; }
 @keyframes floatUp { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-52px); } }
+
+/* The fate offer modal over the table centre. */
+#fateModal {
+  position: absolute; inset: 0; z-index: 20;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(4, 20, 26, .74);
+}
+.fateBox {
+  text-align: center; padding: 26px 34px 20px;
+  background: radial-gradient(ellipse at 50% 30%, #175263 0%, #0d2f3a 70%, #081a20 100%);
+  border: 3px solid #f6d67c; border-radius: 16px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .6), 0 0 34px rgba(255, 215, 106, .35);
+}
+.fateTitle { font-size: 27px; font-weight: bold; letter-spacing: 1.5px; color: #f6d67c; margin-bottom: 18px; }
+.fateChoices { display: flex; gap: 16px; justify-content: center; }
+.fateBtn {
+  font-family: inherit; width: 250px; padding: 16px 16px 14px; cursor: pointer;
+  background: rgba(0, 0, 0, .35); border: 2.5px solid #c9a44c; border-radius: 13px;
+  color: #e9dfc4; display: flex; flex-direction: column; align-items: center; gap: 6px;
+}
+.fateBtn:hover { border-color: #f6d67c; background: rgba(122, 91, 20, .5); box-shadow: 0 0 20px rgba(255, 215, 106, .5); }
+.fateKey {
+  font-size: 13px; font-weight: bold; color: #2a1d03;
+  background: linear-gradient(#ffe89a, #e8c65a); border-radius: 6px; padding: 1px 9px;
+}
+.fateName { font-size: 20px; font-weight: bold; letter-spacing: 1px; color: #fff3cf; }
+.fateText { font-size: 15.5px; color: #ffe9a8; }
+.fateHint { font-size: 13px; color: #8fb6c0; margin-top: 14px; }
