@@ -7,8 +7,10 @@
 An original card duel that runs fully offline in a desktop browser. You and
 the Tidekeeper each start at 20 life with a five-card hand from a standard
 52-card deck. Every suit fights differently — spades strike, hearts heal,
-diamonds raise a shield, clubs strike and draw — and chaining two cards of
-the same suit in one turn makes the second **resonate** for +2.
+diamonds raise a shield, clubs strike and draw. Three systems turn each
+hand into a decision: the **tide** turns every round and feeds different
+suits, the Tidekeeper **telegraphs its intent** so you can counter it, and
+cards **combine** — Resonance chains, rank Pairs and three-suit Spectrums.
 
 Entry for the make.fun bounty **"Make the best card game"**
 (`best-card-game-20261218-0000`).
@@ -21,18 +23,33 @@ Entry for the make.fun bounty **"Make the best card game"**
   turn.
 - Each turn your energy refills (3, growing by 1 each round up to 6) and you
   draw 2 cards. A card's gold badge is its energy cost; its effect line
-  (DMG / HEAL / SHD / DRAW) is printed on the card.
+  (DMG / HEAL / SHD / STEAL / DRAW) is printed on the card, and selecting a
+  card previews its fully resolved effect with every bonus spelled out.
 - **♠ Spades** strike for their rank value. **♥ Hearts** heal. **♦ Diamonds**
   raise a shield that absorbs damage before life. **♣ Clubs** strike and
-  draw a card.
-- Face cards add bonuses: Jack draws an extra card, Queen adds +4 shield,
-  King adds +2 damage, and the Ace strikes hardest (14) and heals 3.
-- **Resonance:** the second card of a suit you play in one turn gains +2 to
-  its main number. Resonant cards glow gold in your hand.
-- The Tidekeeper starts behind a 3-point tide shield to offset your first
-  move, plays up to three cards a turn, takes lethal damage when it can,
-  and heals when its life runs low. Reduce it to 0 life before it does the
-  same to you. Rematches keep a running match score.
+  draw a card. Suits read by colour and shape: spades deep blue, hearts
+  crimson, diamonds amber, clubs emerald.
+- Face cards carry distinct abilities: **Jack** steals 2 shield and draws,
+  **Queen** strikes and shields, **King** strikes and heals, and the **Ace**
+  is the great strike (14 damage and heal 3 for the Ace of Spades).
+- **Tide cycle:** the tide turns once per round — Low Tide → Rising Tide →
+  High Tide → Ebbing Tide. High Tide feeds ♥ and ♦ (+2), Low Tide feeds ♠
+  (+2) and ♣ (+1), and the turning phases give +1. The gauge shows the phase
+  in force and the one that follows; fed cards wear a TIDE badge, so *when*
+  you play a card matters as much as which card you play.
+- **Read the intent:** the Tidekeeper reveals its next move — **Strike**,
+  **Guard**, **Mend** or **Surge** (+4 damage on its strike) — before you
+  act. Answer a telegraphed Strike or Surge with a ♦ card to **Counter**:
+  reflect 2 damage, once per turn. Counter-ready cards are badged in hand.
+- **Combinations:** chain one suit for **Resonance** (2nd card +2, 3rd +4,
+  4th +6), play two cards of one rank for a **Pair** (+3 and draw 1), or
+  play three different suits for a **Spectrum** (+4 damage and +1 energy
+  next turn). The combo tracker chips show your progress live.
+- The Tidekeeper starts behind a 7-point tide shield to offset your first
+  move and your Counter read, plays up to three cards a turn, carries out
+  the intent it telegraphed, takes lethal damage when it can, and heals
+  when its life runs low. Reduce it to 0 life before it does the same to
+  you. Rematches keep a running match score.
 - Sound effects are generated with WebAudio (no audio files); the **Sound**
   button mutes them.
 
@@ -40,15 +57,19 @@ Entry for the make.fun bounty **"Make the best card game"**
 
 `screenshots/` holds four real renders of the game in a browser:
 
-1. `01-duel.jpg` — Round 4 at the table: the Tidekeeper at 11 life behind a
-   shield, your five-card hand with the resonant King of Spades selected
-   (14 damage), the played Queen of Spades in the center, both life totals,
-   energy and the turn log in frame.
-2. `02-title.jpg` — The title screen: the four suit cards with their costs
-   and effects, the rules, and the Start button.
-3. `03-victory.jpg` — The victory screen with final life, rounds, cards
-   played, biggest hit and match score.
-4. `04-defeat.jpg` — The defeat screen with the same match summary.
+1. `01-duel.jpg` — Round 7 at High Tide: the Tidekeeper at 10 life with a
+   Strike intent telegraphed, a Resonance x2 King of Spades just landed for
+   14 damage, both played cards face up in the centre, your six-card hand
+   with TIDE and COUNTER badges, the combo tracker at Spectrum 2/3, life,
+   shields, energy, pile counts and the turn log in frame.
+2. `02-title.jpg` — The title screen: the four suit hero cards fanned with
+   their costs and effects, the Tide / Intent / Combos feature chips, the
+   rules, and the Start button.
+3. `03-victory.jpg` — The victory screen: golden celebration sparks, the
+   winning Ace of Spades, final life, rounds, cards played, biggest hit,
+   best combo and match score.
+4. `04-defeat.jpg` — The defeat screen: a wave washes over the table, the
+   cracked card that sank you, and the same match summary.
 
 ## Repository layout
 
@@ -58,10 +79,16 @@ main.ts                  entry program: copies game/ + screenshots/ to the
 vendor/makefun-game.ts   the kit's dossier library, unchanged
 game/
   index.html             page structure: title, table and end screens
-  style.css              layout, cards, life bars, log, end screens
-  js/logic.js            pure rules: effects, resonance, AI, simulation
+  style.css              layout, cards, tide gauge, intent chip, effects
+  js/deck.js             suits, ranks, costs, deck building and drawing
+  js/tide.js             the four-phase tide cycle and its suit bonuses
+  js/combos.js           Resonance, Pair and Spectrum combination rules
+  js/logic.js            core settlement: effects, resolution, duel state
+  js/opponent.js         Tidekeeper intents, AI valuation, simulations
   js/audio.js            WebAudio sound effects
-  js/game.js             rendering, input, Tidekeeper turns, screenshot staging
+  js/animations.js       card plays, floating numbers, end-screen effects
+  js/render.js           cards, hands, table, gauge, chips, log rendering
+  js/game.js             state, input, turn flow, screenshot staging
 screenshots/             four screenshots of the game
 LICENSE                  MIT
 ```
