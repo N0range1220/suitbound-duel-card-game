@@ -13,21 +13,27 @@
   <section id="titleScreen">
     <div class="titleSuits">♠ ♥ ♦ ♣</div>
     <h1>SUITBOUND DUEL</h1>
-    <p class="sub">An original card duel — outplay the Tidekeeper, one suit at a time.</p>
+    <p class="sub">An original card duel — ride the tide, read the Tidekeeper, chain your suits.</p>
     <div class="titleCards" id="titleCards"></div>
+    <div class="featureChips">
+      <span class="featureChip">🌊 <b>Tide Cycle</b> — timing is power</span>
+      <span class="featureChip">⚔ <b>Read the Intent</b> — counter the strike</span>
+      <span class="featureChip">✦ <b>Combos</b> — Resonance · Pair · Spectrum</span>
+    </div>
     <button class="bigBtn" id="startBtn">⚔ START DUEL</button>
     <div class="rules">
-      <b>How to play.</b> You and the Tidekeeper start at <b>20 life</b>. Each turn your energy
-      refills (3, growing to 6) and you draw 2 cards. Click a card, then <b>Play Card</b> —
-      or double-click it.<br>
-      <b>♠ Spades</b> strike for their value. <b>♥ Hearts</b> heal. <b>♦ Diamonds</b> raise a
-      shield that absorbs damage. <b>♣ Clubs</b> strike and draw. Face cards add bonuses — the
-      Ace strikes hardest and heals. Play a second card of the same suit in one turn and it
-      <b>resonates</b> for +2. Reduce the Tidekeeper to 0 life first.
+      <b>How to play.</b> You and the Tidekeeper start at <b>20 life</b>. Energy refills each
+      turn (3, growing to 6) and you draw 2 cards. <b>♠</b> strikes, <b>♥</b> heals,
+      <b>♦</b> shields, <b>♣</b> strikes and draws. Face cards carry abilities: <b>J</b> steals
+      shield, <b>Q</b> strikes and shields, <b>K</b> strikes and heals, <b>A</b> is the great strike.<br>
+      The <b>tide</b> turns every round — High Tide feeds ♥♦ (+2), Low Tide feeds ♠♣. The
+      Tidekeeper <b>telegraphs its intent</b>: answer a Strike with ♦ to <b>Counter</b> for 2.
+      Chain one suit for <b>Resonance</b> (x2 +2, x3 +4), pair a rank for <b>Pair</b> (+3, draw 1),
+      or play three suits for <b>Spectrum</b> (+4 damage, +1 energy). First to 0 life loses.
     </div>
     <div class="legend">
       <span>♠ Strike</span><span>♥ Heal</span><span>♦ Shield</span>
-      <span>♣ Strike + Draw</span><span>✦ Resonance +2</span>
+      <span>♣ Strike + Draw</span><span>🌊 Tide</span><span>✦ Combos</span>
     </div>
   </section>
 
@@ -40,30 +46,52 @@
     </div>
 
     <div class="fighter">
-      <div class="avatar">🌊</div>
+      <div class="avatar" id="oppAvatar">🌊</div>
       <div class="hpWrap">
-        <div class="nameRow"><span class="nm">THE TIDEKEEPER</span><span id="oppHpText">20 / 20</span></div>
+        <div class="nameRow">
+          <span class="nm">THE TIDEKEEPER</span>
+          <span id="intentChip" class="intentChip"></span>
+          <span class="hpNum" id="oppHpText">20 / 20</span>
+        </div>
         <div class="hpBar"><div class="hpFill" id="oppHp" style="width:100%"></div></div>
       </div>
-      <div class="shieldTag" id="oppShield"></div>
+      <div class="shieldTag" id="oppShield">🛡 Shield 7</div>
     </div>
-    <div class="hand" id="oppHand"></div>
+    <div class="handRow">
+      <div class="hand" id="oppHand"></div>
+      <div class="pileInfo" id="oppPiles">Deck 21 · Discard 0</div>
+    </div>
 
     <div id="center">
-      <div id="playedSlot">played<br>card</div>
-      <div id="banner">Your turn<small>Choose a card to play</small></div>
-      <div class="roundBox">Round <b id="roundNum">1</b><br><span id="deckInfo"></span></div>
+      <div class="playedCol">
+        <div class="playedLabel">Tidekeeper played</div>
+        <div class="playedSlot" id="playedOpp"></div>
+      </div>
+      <div class="centerCol">
+        <div class="roundBox">Round <b id="roundNum">1</b></div>
+        <div id="tideGauge"></div>
+        <div id="comboChips"></div>
+        <div id="banner">Your turn<small>Choose a card to play</small></div>
+      </div>
+      <div class="playedCol">
+        <div class="playedLabel">You played</div>
+        <div class="playedSlot" id="playedMe"></div>
+      </div>
     </div>
 
     <div class="fighter">
-      <div class="avatar">🧭</div>
+      <div class="avatar" id="meAvatar">🧭</div>
       <div class="hpWrap">
-        <div class="nameRow"><span class="nm">YOU</span><span id="meHpText">20 / 20</span></div>
+        <div class="nameRow"><span class="nm">YOU</span><span class="hpNum" id="meHpText">20 / 20</span></div>
         <div class="hpBar"><div class="hpFill me" id="meHp" style="width:100%"></div></div>
       </div>
-      <div class="shieldTag" id="meShield"></div>
+      <div class="shieldTag" id="meShield">🛡 Shield 0</div>
     </div>
-    <div class="hand" id="myHand"></div>
+    <div class="handRow">
+      <div class="hand" id="myHand"></div>
+      <div class="pileInfo" id="mePiles">Deck 21 · Discard 0</div>
+    </div>
+    <div id="previewLine"></div>
 
     <div class="controls">
       <div class="energy">Energy <span id="energyPips"></span></div>
@@ -71,22 +99,31 @@
       <button class="act" id="endBtn">End Turn ⏭</button>
     </div>
     <div id="log"></div>
-    <div class="hint">Keys: 1–7 select a card · Enter plays it · E ends your turn · A second card of the same suit resonates for +2</div>
+    <div class="hint">Keys: 1–7 select · Enter plays · E ends turn — chain suits for Resonance, answer a Strike intent with ♦ to Counter</div>
+    <div id="comboBanner"></div>
+    <div id="fxLayer"></div>
   </section>
 
   <!-- END -->
   <section id="endScreen" style="display:none">
     <h1 id="endTitle">🏆 VICTORY</h1>
     <p id="endText"></p>
-    <div class="titleCards" id="endCards"></div>
+    <div id="endCard"></div>
+    <div id="endCardLabel"></div>
     <div id="endStats"></div>
     <button class="bigBtn" id="againBtn">↻ REMATCH</button>
     <div class="menuRow"><button class="act ghost" id="menuBtn">Back to title</button></div>
   </section>
 
 </div>
+<script src="js/deck.js"></script>
+<script src="js/tide.js"></script>
+<script src="js/combos.js"></script>
 <script src="js/logic.js"></script>
+<script src="js/opponent.js"></script>
 <script src="js/audio.js"></script>
+<script src="js/animations.js"></script>
+<script src="js/render.js"></script>
 <script src="js/game.js"></script>
 </body>
 </html>
