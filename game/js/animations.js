@@ -18,8 +18,13 @@ function floatDamageNumber(text, color, side, sticky) {
   el.className = 'floatNum' + (sticky ? ' sticky' : '');
   el.textContent = text;
   el.style.color = color;
-  el.style.left = (44 + Math.random() * 10) + '%';
-  el.style.top = side === 'opp' ? '64px' : '430px';
+  // Opponent numbers land in the clear table space right of the card
+  // backs, below the life bar — never across the intent chip in the
+  // name row, and never over the revealed card.
+  el.style.left = side === 'opp'
+    ? (sticky ? '57%' : (56 + Math.random() * 8) + '%')
+    : (sticky ? '46%' : (44 + Math.random() * 10) + '%');
+  el.style.top = side === 'opp' ? '108px' : '430px';
   layer.appendChild(el);
   if (!sticky) setTimeout(function () { el.remove(); }, 1200);
 }

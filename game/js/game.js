@@ -10,6 +10,8 @@ var G = null;
 var selected = -1;
 var oppTimer = null;
 var lastWinningCard = null;
+var selectedOath = 'tidecaller'; // oath sworn on the title screen
+var fatePending = null;          // fate choices awaiting the player's pick
 
 function render() {
   renderTable(G, selected);
@@ -17,7 +19,7 @@ function render() {
 }
 
 function selectCard(i) {
-  if (!G || G.turn !== 'me' || G.over) return;
+  if (!G || G.turn !== 'me' || G.over || fatePending) return;
   selected = (selected === i ? -1 : i);
   DuelAudio.select();
   render();
@@ -28,7 +30,7 @@ function selectCard(i) {
 function describePlay(who, card, report) {
   var e = report.effect;
   var notes = [];
-  if (report.surge) notes.push('SURGE +3');
+  if (report.surge) notes.push('SURGE +' + SURGE_BONUS);
   if (e.dmg) notes.push(report.dealt + ' damage' + (report.absorbed ? ' (' + report.absorbed + ' blocked)' : ''));
   if (report.stolen) notes.push('stole ' + report.stolen + ' shield');
   if (e.heal) notes.push('healed ' + report.healed);
@@ -39,6 +41,7 @@ function describePlay(who, card, report) {
   if (e.combo.pair) notes.push('pair +' + PAIR_BONUS);
   if (report.spectrumDealt) notes.push('SPECTRUM +' + report.spectrumDealt + ' damage');
   if (report.counterDealt) notes.push('COUNTER -' + report.counterDealt);
+  if (e.oathBonus) notes.push('oath +' + e.oathBonus);
   return (who === 'me' ? 'You play ' : 'Tidekeeper plays ') + cardLabel(card) +
     ' — ' + (notes.join(', ') || 'no effect') + '.';
 }
@@ -73,7 +76,7 @@ function showReport(who, card, report) {
 }
 
 function playSelected() {
-  if (selected < 0 || !G || G.turn !== 'me' || G.over) return;
+  if (selected < 0 || !G || G.turn !== 'me' || G.over || fatePending) return;
   var card = G.me.hand[selected];
   if (cardCost(card) > G.me.energy) return;
   G.me.energy -= cardCost(card);
@@ -120,12 +123,14 @@ function endGame(won) {
     'Final life — You <b>' + G.me.hp + '</b> : <b>' + G.opp.hp + '</b> Tidekeeper<br>' +
     'Rounds played: ' + G.round + ' · Cards you played: ' + G.cardsPlayed +
     ' · Your biggest hit: ' + G.biggestHit + ' · Best combo: x' + Math.max(1, G.biggestCombo) + '<br>' +
-    'Match score — You ' + G.scoreMe + ' : ' + G.scoreOpp + ' Tidekeeper';
+    'Match score — You ' + G.scoreMe + ' : ' + G.scoreOpp + ' Tidekeeper<br>' +
+    'Oath: ' + G.oath.icon + ' ' + G.oath.name + ' · Fates taken: ' +
+    (G.fatesTaken.length ? G.fatesTaken.join(', ') : 'none');
   if (won) celebrateVictory(); else defeatWave();
 }
 
 // The Tidekeeper's turn, one card at a time so each play can be read.
-// It carries out the intent it telegraphed, at most three cards.
+// It carries out the intent it telegraphed, at most four cards.
 function oppTurn() {
   if (G.over) return;
   banner('Tidekeeper’s turn', G.oppIntent
@@ -135,7 +140,7 @@ function oppTurn() {
   var plays = 0;
   oppTimer = setInterval(function () {
     if (G.over) { clearInterval(oppTimer); oppTimer = null; return; }
-    var idx = plays < 3 ? aiChooseCard(G) : -1;
+    var idx = plays < 4 ? aiChooseCard(G) : -1;
     if (idx < 0) {
       clearInterval(oppTimer);
       oppTimer = null;
@@ -146,6 +151,7 @@ function oppTurn() {
       pulseTideGauge();
       DuelAudio.tide();
       render();
+      maybeOfferFate();
       return;
     }
     var card = G.opp.hand[idx];
@@ -153,6 +159,7 @@ function oppTurn() {
     G.opp.hand.splice(idx, 1);
     G.opp.discard.push(card);
     G.playedOpp = card;
+    if (card === G.revealedOpp) G.revealedPlayed = true;
     DuelAudio.oppPlay();
     var report = resolveCard(G, G.opp, G.me, card);
     plays++;
@@ -163,8 +170,31 @@ function oppTurn() {
   }, 950);
 }
 
+// At fate rounds (3, 5, 7) Fate offers two boons before the player
+// acts. While the offer waits, card play is locked.
+function maybeOfferFate() {
+  if (!G || G.over) return;
+  var offer = fateOfferForRound(G);
+  if (!offer) return;
+  fatePending = offer;
+  selected = -1;
+  showFateModal(offer, chooseFate);
+  DuelAudio.spectrum();
+  render();
+}
+
+function chooseFate(boonId) {
+  if (!fatePending) return;
+  var note = applyFateBoon(G, boonId);
+  fatePending = null;
+  hideFateModal();
+  logLine('⚖ Fate: ' + note, 'sys');
+  DuelAudio.combo();
+  render();
+}
+
 function endTurn() {
-  if (!G || G.turn !== 'me' || G.over) return;
+  if (!G || G.turn !== 'me' || G.over || fatePending) return;
   G.turn = 'opp';
   selected = -1;
   startTurn(G.opp);
@@ -176,17 +206,22 @@ function endTurn() {
 function startDuel() {
   var scoreMe = G ? G.scoreMe : 0;
   var scoreOpp = G ? G.scoreOpp : 0;
-  G = newDuel(null, scoreMe, scoreOpp);
+  G = newDuel(null, scoreMe, scoreOpp, selectedOath);
   selected = -1;
   lastWinningCard = null;
+  fatePending = null;
+  hideFateModal();
   $('titleScreen').style.display = 'none';
   $('endScreen').style.display = 'none';
   $('table').style.display = 'block';
   $('log').innerHTML = '';
   hideComboBanner();
   banner('Your turn', tideSummary(G.round));
-  logLine('The duel begins. Both duelists at 20 life — the Tidekeeper starts behind a 🛡7 tide shield.', 'sys');
-  logLine('Tidekeeper intent: ' + G.oppIntent.name + ' — ' + G.oppIntent.hint + '.', 'sys');
+  logLine('The duel begins. You swore the ' + G.oath.icon + ' ' + G.oath.name +
+    ' oath — ' + G.oath.text + '.', 'sys');
+  logLine('Tidekeeper intent: ' + G.oppIntent.name + ' — it reveals ' +
+    cardLabel(G.revealedOpp) + '. ' +
+    G.oppIntent.hint.replace('reflect 2', 'reflect ' + counterReflectFor(G)) + '.', 'sys');
   render();
 }
 
@@ -198,6 +233,33 @@ var showcaseCards = [
 $('titleCards').innerHTML = showcaseCards.map(function (c) {
   return cardHTML(c, { cls: 'heroCard' });
 }).join('');
+
+// The three oath cards on the title screen. Clicking (or keys 1–3)
+// swears the oath the next duel starts with.
+function selectOath(id) {
+  selectedOath = oathById(id).id;
+  var cards = document.querySelectorAll('#oathRow .oathCard');
+  for (var i = 0; i < cards.length; i++) {
+    cards[i].className = 'oathCard' +
+      (cards[i].getAttribute('data-oath') === selectedOath ? ' selected' : '');
+  }
+  DuelAudio.select();
+}
+$('oathRow').innerHTML = OATHS.map(function (o) {
+  return '<div class="oathCard" data-oath="' + o.id + '">' +
+    '<div class="oathIcon">' + o.icon + '</div>' +
+    '<div class="oathName">' + o.name + '</div>' +
+    '<div class="oathText">' + o.text + '</div></div>';
+}).join('');
+(function () {
+  var cards = document.querySelectorAll('#oathRow .oathCard');
+  for (var i = 0; i < cards.length; i++) {
+    (function (card) {
+      card.addEventListener('click', function () { selectOath(card.getAttribute('data-oath')); });
+    })(cards[i]);
+  }
+  selectOath(selectedOath);
+})();
 
 $('startBtn').addEventListener('click', startDuel);
 $('againBtn').addEventListener('click', startDuel);
@@ -211,7 +273,18 @@ $('soundBtn').addEventListener('click', function () {
   $('soundBtn').textContent = DuelAudio.toggle() ? '🔊 Sound on' : '🔇 Sound off';
 });
 document.addEventListener('keydown', function (e) {
+  // Title screen: 1–3 swear an oath, Enter starts the duel.
+  if ($('titleScreen').style.display !== 'none') {
+    if (e.key >= '1' && e.key <= '3') selectOath(OATHS[+e.key - 1].id);
+    if (e.key === 'Enter') startDuel();
+    return;
+  }
   if (!G || $('table').style.display === 'none') return;
+  // A fate offer takes the keyboard: 1 / 2 choose the boon.
+  if (fatePending) {
+    if (e.key === '1' || e.key === '2') chooseFate(fatePending[+e.key - 1].id);
+    return;
+  }
   if (e.key >= '1' && e.key <= '7') {
     var i = +e.key - 1;
     if (i < G.me.hand.length) selectCard(i);
@@ -222,15 +295,20 @@ document.addEventListener('keydown', function (e) {
 
 /* ---------- staged states for the entry screenshots ----------
    ?shot=duel renders a real mid-duel highlight through the same render
-   path as live play: High Tide, a telegraphed Strike, a Resonance x2
+   path as live play: High Tide, a telegraphed Strike with the 3♠
+   revealed, a Duelist oath with Sharpened Suits taken, a Resonance x2
    strike just landed. ?shot=victory / ?shot=defeat render the end
    screens; the title screen is the page's default state. */
 (function () {
   var shot = new URLSearchParams(location.search).get('shot');
   if (!shot) return;
+  if (shot === 'duel' || shot === 'victory') selectOath('duelist');
   startDuel();
   if (shot === 'duel') {
     G.round = 7; // High Tide: hearts and diamonds +2
+    G.sharpened = true;
+    G.fatesOffered = [3, 5];
+    G.fatesTaken = ['SHARPENED SUITS'];
     G.me.hp = 14; G.me.shield = 5;
     G.opp.hp = 10; G.opp.shield = 0;
     G.me.maxEnergy = 6; G.me.energy = 1;
@@ -260,12 +338,15 @@ document.addEventListener('keydown', function (e) {
       { suit: 1, rank: '4' }, { suit: 2, rank: '8' },
       { suit: 3, rank: '6' }, { suit: 0, rank: '3' }
     ];
+    G.revealedOpp = G.opp.hand[3]; // the 3♠ it will strike with
+    G.revealedPlayed = false;
     G.playedMe = { suit: 0, rank: 'K' };
     G.playedOpp = { suit: 2, rank: '8' };
     G.oppIntent = intentById('strike');
     G.biggestHit = 14;
     G.cardsPlayed = 16;
     banner('Your turn', 'High Tide — counter the Strike, or finish it');
+    logLine('⚖ Fate: SHARPENED SUITS — your ♠♣ deal +1 damage.', 'sys');
     logLine('You play K♠ — 14 damage (4 blocked), resonance x2.', 'good');
     logLine('Tidekeeper plays 8♦ — +8 shield. Intent: STRIKE.', 'bad');
     selected = 1; // 4♦ selected: TIDE +2 shield and a Counter ready
@@ -276,12 +357,16 @@ document.addEventListener('keydown', function (e) {
   if (shot === 'victory') {
     G.opp.hp = 0; G.me.hp = 9; G.round = 6; G.cardsPlayed = 14;
     G.biggestHit = 14; G.biggestCombo = 3;
+    G.fatesOffered = [3, 5];
+    G.fatesTaken = ['TIDE RESERVOIR', 'SHARPENED SUITS'];
     lastWinningCard = { suit: 0, rank: 'A' };
     endGame(true);
   }
   if (shot === 'defeat') {
     G.me.hp = 0; G.opp.hp = 6; G.round = 5; G.cardsPlayed = 11;
     G.biggestHit = 12; G.biggestCombo = 2;
+    G.fatesOffered = [3, 5];
+    G.fatesTaken = ['SECOND WIND'];
     G.playedOpp = { suit: 3, rank: 'A' };
     endGame(false);
   }

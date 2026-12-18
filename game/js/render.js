@@ -1,7 +1,7 @@
 // Suitbound Duel — rendering: cards, hands, the table, the tide gauge,
-// the intent chip and the combination tracker. This module only turns
-// game state into DOM; input and turn flow live in js/game.js, motion
-// in js/animations.js.
+// the intent chip, the combination tracker, the oath chip and the fate
+// offer. This module only turns game state into DOM; input and turn
+// flow live in js/game.js, motion in js/animations.js.
 
 'use strict';
 
@@ -15,6 +15,7 @@ function cardHTML(card, opts) {
   opts = opts || {};
   var su = SUITS[card.suit];
   var tags = '';
+  if (opts.revealed) tags += '<div class="tag revealedTag">REVEALED</div>';
   if (opts.tide) tags += '<div class="tag tideTag">' + opts.tide + '</div>';
   if (opts.counter) tags += '<div class="tag counterTag">COUNTER!</div>';
   if (opts.resonanceLevel >= 2) {
@@ -55,9 +56,23 @@ function renderHand(g, selected) {
   }).join('');
 }
 
-// The Tidekeeper's hand as card backs — count visible, faces hidden.
+// The Tidekeeper's hand: one card revealed face up (the threat it
+// will lead with, badged REVEALED), the rest as card backs.
 function renderOppHand(g) {
-  $('oppHand').innerHTML = g.opp.hand.map(cardBackHTML).join('');
+  var ri = revealedCardIndex(g);
+  $('oppHand').innerHTML = g.opp.hand.map(function (c, i) {
+    if (i === ri) return cardHTML(c, { cls: 'miniFace', revealed: true });
+    return cardBackHTML();
+  }).join('');
+}
+
+// The player's oath chip and taken-fate line beside the YOU name, so
+// the build the player chose stays visible all duel.
+function renderOath(g) {
+  $('oathChip').textContent = g.oath.icon + ' OATH: ' + g.oath.name;
+  $('fateLine').textContent = g.fatesTaken.length
+    ? '⚖ Fate: ' + g.fatesTaken.join(' · ')
+    : '';
 }
 
 // The tide gauge: four phase cells with the current phase lit, plus a
@@ -79,8 +94,10 @@ function renderIntent(g) {
   var el = $('intentChip');
   if (!g.oppIntent) { el.innerHTML = ''; return; }
   var it = g.oppIntent;
+  // The Counter hint names the live reflection: 4 under Warden, else 2.
+  var hint = it.hint.replace('reflect 2', 'reflect ' + counterReflectFor(g));
   el.innerHTML = '<span class="intentMain">' + it.icon + ' INTENT: ' + it.name +
-    '</span><span class="intentHint">' + it.hint + '</span>';
+    '</span><span class="intentHint">' + hint + '</span>';
   el.className = 'intentChip intent-' + it.id;
 }
 
@@ -139,14 +156,38 @@ function renderPreview(g, selected) {
   var c = g.me.hand[selected];
   el.innerHTML = '<b>' + cardLabel(c) + '</b> · cost ' + cardCost(c) + ' → ' +
     previewText(g, g.me, c) +
-    (isCounterPlay(g, g.me, c) ? ' · <b>COUNTER: reflect ' + COUNTER_DAMAGE + '</b>' : '');
+    (isCounterPlay(g, g.me, c) ? ' · <b>COUNTER: reflect ' + counterReflectFor(g) + '</b>' : '');
 }
 
-// Play / End Turn button states.
+// Play / End Turn button states. Both lock while a fate offer is
+// waiting for the player's choice.
 function renderControls(g, selected) {
-  $('playBtn').disabled = !(selected >= 0 && g.turn === 'me' && !g.over &&
+  var fateLocked = typeof fatePending !== 'undefined' && !!fatePending;
+  $('playBtn').disabled = fateLocked || !(selected >= 0 && g.turn === 'me' && !g.over &&
     g.me.hand[selected] && cardCost(g.me.hand[selected]) <= g.me.energy);
-  $('endBtn').disabled = !(g.turn === 'me' && !g.over);
+  $('endBtn').disabled = fateLocked || !(g.turn === 'me' && !g.over);
+}
+
+// The fate offer: two boon buttons over the table centre. game.js
+// wires the choice; keys 1 and 2 pick the same buttons.
+function showFateModal(choices, onChoose) {
+  $('fateChoices').innerHTML = choices.map(function (b, i) {
+    return '<button class="fateBtn" data-boon="' + b.id + '">' +
+      '<span class="fateKey">' + (i + 1) + '</span>' +
+      '<span class="fateName">⚖ ' + b.name + '</span>' +
+      '<span class="fateText">' + b.text + '</span></button>';
+  }).join('');
+  var btns = document.querySelectorAll('#fateChoices .fateBtn');
+  for (var i = 0; i < btns.length; i++) {
+    (function (btn) {
+      btn.addEventListener('click', function () { onChoose(btn.getAttribute('data-boon')); });
+    })(btns[i]);
+  }
+  $('fateModal').style.display = 'flex';
+}
+
+function hideFateModal() {
+  $('fateModal').style.display = 'none';
 }
 
 // The whole table, in one call. game.js calls this after every state
@@ -154,6 +195,7 @@ function renderControls(g, selected) {
 function renderTable(g, selected) {
   if (!g) return;
   renderVitals(g);
+  renderOath(g);
   renderIntent(g);
   renderTideGauge(g);
   renderComboChips(g);

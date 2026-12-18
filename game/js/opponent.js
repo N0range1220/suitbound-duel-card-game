@@ -1,8 +1,10 @@
 // Suitbound Duel — the Tidekeeper's brain and the balance-simulation
 // policies. The Tidekeeper telegraphs one intent per round (Strike,
-// Guard, Mend or Surge) before the player acts, so its behaviour is
-// readable and answerable: a Diamonds card counters a telegraphed
-// Strike. Pure logic, no DOM; game.js drives the actual turns.
+// Guard, Mend or Surge) and reveals one card from its hand before the
+// player acts, so its behaviour is readable and answerable: a Diamonds
+// card counters a telegraphed Strike, and the revealed card shows
+// exactly which threat is coming. Pure logic, no DOM; game.js drives
+// the actual turns.
 
 'use strict';
 
@@ -17,7 +19,7 @@ var INTENTS = [
   { id: 'mend',   name: 'MEND',   icon: '♥', suit: 1,
     text: 'will heal', hint: 'Burst damage beats the heal' },
   { id: 'surge',  name: 'SURGE',  icon: '🌊', suit: 3,
-    text: 'is charging a surge (+3)', hint: 'Play ♦ to Counter (reflect 2)' }
+    text: 'is charging a surge (+5)', hint: 'Play ♦ to Counter (reflect 2)' }
 ];
 
 function intentById(id) {
@@ -38,10 +40,10 @@ function chooseTidekeeperIntent(g, rng) {
   var spades = countSuitInHand(opp, 0);
   var clubs = countSuitInHand(opp, 3);
 
-  if (opp.hp <= 9 && hearts > 0) return intentById('mend');
+  if (opp.hp <= 11 && hearts > 0) return intentById('mend');
   if (opp.hp <= 12 && diamonds > 0 && opp.shield <= 2 && rand() < 0.7) return intentById('guard');
   if (opp.hp <= 10 && (spades > 0 || clubs > 0) && rand() < 0.6) return intentById('surge');
-  if (g.round % 3 === 0 && (spades > 0 || clubs > 0)) return intentById('surge');
+  if (g.round % 2 === 0 && (spades > 0 || clubs > 0)) return intentById('surge');
   if (opp.shield === 0 && diamonds > 0 && g.me.hp > 10 && rand() < 0.45) return intentById('guard');
   if (opp.hp <= 14 && hearts > 0 && rand() < 0.4) return intentById('mend');
   return intentById('strike');
@@ -80,10 +82,46 @@ function aiCardScore(g, card) {
   return score;
 }
 
-// Index of the Tidekeeper's next card, or -1 to end its turn. It plays
-// at most three cards a turn (enforced by the turn driver), and holds a
-// pure heal while at full life.
+// Pick the card the Tidekeeper reveals face up this round: the card
+// that best embodies its telegraphed intent (intent service plus the
+// card's overall value). The revealed card is the threat the player
+// can plan around, and the Tidekeeper leads with it when it can.
+function chooseRevealedCard(g) {
+  var best = null, bestScore = -Infinity;
+  for (var i = 0; i < g.opp.hand.length; i++) {
+    var c = g.opp.hand[i];
+    var s = intentBias(g.oppIntent, cardEffect(c)) + aiCardScore(g, c);
+    if (s > bestScore) { bestScore = s; best = c; }
+  }
+  g.revealedOpp = best;
+  return best;
+}
+
+// Index of the Tidekeeper's revealed card if it is still in hand, or
+// -1. Identity first, then rank+suit, so staged hands can reveal a
+// card object built by hand.
+function revealedCardIndex(g) {
+  if (!g.revealedOpp || g.revealedPlayed) return -1;
+  for (var i = 0; i < g.opp.hand.length; i++) {
+    var c = g.opp.hand[i];
+    if (c === g.revealedOpp ||
+        (c.suit === g.revealedOpp.suit && c.rank === g.revealedOpp.rank)) return i;
+  }
+  return -1;
+}
+
+// Index of the Tidekeeper's next card, or -1 to end its turn. It leads
+// with its revealed card when the card is still in hand, affordable
+// and not a pure heal at full life — the telegraph stays honest. It
+// plays at most three cards a turn (enforced by the turn driver).
 function aiChooseCard(g) {
+  var ri = revealedCardIndex(g);
+  if (ri >= 0) {
+    var rc = g.opp.hand[ri];
+    var re = cardEffect(rc);
+    var pureHeal = re.dmg === 0 && re.shield === 0 && re.draw === 0 && re.steal === 0;
+    if (cardCost(rc) <= g.opp.energy && !(pureHeal && g.opp.hp >= g.opp.max)) return ri;
+  }
   var best = -1, bestScore = 0;
   for (var i = 0; i < g.opp.hand.length; i++) {
     var c = g.opp.hand[i];
@@ -128,7 +166,7 @@ function greedyChooseCard(g) {
 function playTidekeeperTurn(g, rng) {
   var plays = [];
   var guard = 0;
-  while (guard++ < 20 && plays.length < 3) {
+  while (guard++ < 20 && plays.length < 4) {
     var idx = aiChooseCard(g);
     if (idx < 0) break;
     var card = g.opp.hand[idx];
@@ -136,6 +174,7 @@ function playTidekeeperTurn(g, rng) {
     g.opp.hand.splice(idx, 1);
     g.opp.discard.push(card);
     g.playedOpp = card;
+    if (card === g.revealedOpp) g.revealedPlayed = true;
     var report = resolveCard(g, g.opp, g.me, card);
     plays.push({ card: card, report: report });
     if (duelWinner(g)) break;
@@ -143,11 +182,12 @@ function playTidekeeperTurn(g, rng) {
   return plays;
 }
 
-// One full simulated duel: greedy player vs the Tidekeeper AI, with
-// tide, intents and combinations all live. Used by the balance tests;
-// the 400-turn cap proves no duel can stall forever.
+// One full simulated duel: greedy player (Tidecaller oath, greedy
+// fate picks) vs the Tidekeeper AI, with tide, intents, combinations,
+// oaths, fates and the revealed card all live. Used by the balance
+// tests; the 400-turn cap proves no duel can stall forever.
 function simulateGame(rng) {
-  var g = newDuel(rng, 0, 0);
+  var g = newDuel(rng, 0, 0, 'tidecaller');
   var turns = 0;
   while (!g.over && turns < 400) {
     turns++;
@@ -168,10 +208,13 @@ function simulateGame(rng) {
     playTidekeeperTurn(g, rng);
     if (duelWinner(g)) break;
     beginRound(g, rng);
+    var offer = fateOfferForRound(g);
+    if (offer) applyFateBoon(g, chooseFateBoonGreedy(g, offer));
   }
   g.winner = duelWinner(g);
   g.over = g.winner !== null;
-  return { winner: g.winner, rounds: g.round, turns: turns, meHp: g.me.hp, oppHp: g.opp.hp };
+  return { winner: g.winner, rounds: g.round, turns: turns, meHp: g.me.hp,
+    oppHp: g.opp.hp, fates: g.fatesTaken.length };
 }
 
 if (typeof module !== 'undefined' && module.exports) {
@@ -179,6 +222,7 @@ if (typeof module !== 'undefined' && module.exports) {
     INTENTS: INTENTS, intentById: intentById,
     chooseTidekeeperIntent: chooseTidekeeperIntent,
     intentBias: intentBias, aiCardScore: aiCardScore,
+    chooseRevealedCard: chooseRevealedCard, revealedCardIndex: revealedCardIndex,
     aiChooseCard: aiChooseCard, greedyChooseCard: greedyChooseCard,
     playTidekeeperTurn: playTidekeeperTurn, simulateGame: simulateGame
   };

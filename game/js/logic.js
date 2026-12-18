@@ -1,14 +1,15 @@
 // Suitbound Duel — core settlement: card effects, duel state and the
-// resolution of a played card (tide, combinations, face-card abilities
-// and the intent counter all settle here). Deck helpers live in
-// js/deck.js, the tide cycle in js/tide.js, combinations in js/combos.js
-// and the Tidekeeper's brain in js/opponent.js. Pure logic, no DOM, so
-// the Node test suite simulates exactly the rules that ship.
+// resolution of a played card (tide, combinations, face-card abilities,
+// oaths, fate boons and the intent counter all settle here). Deck
+// helpers live in js/deck.js, the tide cycle in js/tide.js,
+// combinations in js/combos.js, oaths and fates in js/oaths.js and the
+// Tidekeeper's brain in js/opponent.js. Pure logic, no DOM, so the
+// Node test suite simulates exactly the rules that ship.
 
 'use strict';
 
 var COUNTER_DAMAGE = 2; // reflected when a ♦ answers a Strike intent
-var SURGE_BONUS = 4;    // extra damage on the Tidekeeper's Surge card
+var SURGE_BONUS = 5;    // extra damage on the Tidekeeper's Surge card
 
 // Base effect of a card before tide and combination bonuses. The suit
 // sets the main effect; face cards add a distinct ability on top:
@@ -40,17 +41,30 @@ function mainStat(effect) {
 
 // Effect as it resolves in a concrete game state: base effect plus the
 // current tide bonus, the resonance chain and the pair bonus, all
-// applied to the main number. `tracker` is the caster's turn tracker;
-// when omitted a fresh one is assumed (no combinations in progress).
+// applied to the main number — then the player's oath and fate boons
+// layer on top (Tidecaller tide +1, Duelist resonance +1 per link and
+// pair draw +1, Warden shield +2, Sharpened Suits ♠♣ damage +1).
+// `e.oathBonus` totals the oath/fate points so previews can name them.
 function resolvedEffect(g, caster, card) {
   var e = cardEffect(card);
   var tracker = caster && caster.tracker ? caster.tracker : newTurnTracker();
   var combo = evaluateCombos(tracker, card);
   var tide = g ? tideBonusForCard(g.round, card) : 0;
+  var tideOath = g ? oathTideBonus(g, caster, card) : 0;
+  var resOath = g ? oathResonanceBonus(g, caster, combo) : 0;
   var stat = mainStat(e);
-  e[stat] += tide + combo.resonance + combo.pairBonus;
-  if (combo.pair) e.draw += PAIR_DRAW;
-  e.tideBonus = tide;
+  e[stat] += tide + tideOath + combo.resonance + resOath + combo.pairBonus;
+  if (combo.pair) e.draw += PAIR_DRAW + (g ? oathPairDraw(g, caster) : 0);
+  var shieldOath = 0;
+  if (e.shield > 0 && g) { shieldOath = oathShieldBonus(g, caster); e.shield += shieldOath; }
+  var sharpen = 0;
+  if (g && g.sharpened && caster === g.me && e.dmg > 0 &&
+      (card.suit === 0 || card.suit === 3)) {
+    sharpen = 1;
+    e.dmg += sharpen;
+  }
+  e.tideBonus = tide + tideOath;
+  e.oathBonus = tideOath + resOath + shieldOath + sharpen;
   e.combo = combo;
   e.resonance = combo.resonance > 0;
   return e;
@@ -85,6 +99,10 @@ function previewText(g, caster, card) {
   if (e.combo.resonanceLevel >= 2) notes.push('resonance x' + e.combo.resonanceLevel);
   if (e.combo.pair) notes.push('pair');
   if (e.combo.spectrum) notes.push('spectrum +' + SPECTRUM_DAMAGE);
+  if (e.oathBonus) notes.push('oath +' + e.oathBonus);
+  if (g && g.sharpened && caster === g.me && (card.suit === 0 || card.suit === 3)) {
+    notes.push('fate: sharpened suits');
+  }
   return parts.join(' · ') + (notes.length ? ' (' + notes.join(', ') + ')' : '');
 }
 
@@ -101,11 +119,13 @@ function newDuelist(deck) {
 }
 
 // A fresh duel. The 52-card deck is split 26/26; both duelists draw
-// five. The Tidekeeper starts behind a 7-point tide shield, which
+// five. The Tidekeeper starts behind a 12-point tide shield, which
 // offsets the first-move advantage and the player's Counter read
 // (balance-tuned in simulation), and its first intent is revealed
-// before the player commits a card.
-function newDuel(rng, scoreMe, scoreOpp) {
+// before the player commits a card. The player swears `oathId`
+// (default Tidecaller); fate state starts empty, and one Tidekeeper
+// card is revealed face up alongside the intent.
+function newDuel(rng, scoreMe, scoreOpp, oathId) {
   var deck = shuffleDeck(buildDeck(), rng);
   var g = {
     round: 1, turn: 'me', over: false, winner: null, rng: rng || null,
@@ -114,11 +134,15 @@ function newDuel(rng, scoreMe, scoreOpp) {
     scoreMe: scoreMe || 0, scoreOpp: scoreOpp || 0,
     playedMe: null, playedOpp: null,
     cardsPlayed: 0, biggestHit: 0, biggestCombo: 0,
-    oppIntent: null, surgeArmed: false
+    oppIntent: null, surgeArmed: false,
+    oath: oathById(oathId || 'tidecaller'),
+    fatesOffered: [], fatesTaken: [], sharpened: false,
+    revealedOpp: null, revealedPlayed: false
   };
-  g.opp.shield = 7;
+  g.opp.shield = 12;
   for (var i = 0; i < 5; i++) { drawCard(g.me, rng); drawCard(g.opp, rng); }
   g.oppIntent = chooseTidekeeperIntent(g, rng);
+  chooseRevealedCard(g);
   return g;
 }
 
@@ -192,9 +216,10 @@ function resolveCard(g, caster, target, card) {
     if (caster === g.me && sr.dealt > g.biggestHit) g.biggestHit = sr.dealt;
   }
 
-  // Counter: a Diamonds answer to a telegraphed strike reflects damage.
+  // Counter: a Diamonds answer to a telegraphed strike reflects
+  // damage — 4 under the Warden oath, otherwise 2.
   if (isCounterPlay(g, caster, card)) {
-    var cr = applyDamage(target, COUNTER_DAMAGE);
+    var cr = applyDamage(target, counterReflectFor(g));
     report.counterDealt = cr.dealt;
     caster.tracker.counterUsed = true;
   }
@@ -215,10 +240,11 @@ function duelWinner(g) {
   return null;
 }
 
-// Both duelists' energy caps grow together when a new round begins, so
-// neither side is ever a step ahead of the other.
+// Both duelists' energy caps grow together when a new round begins,
+// up to 6 — except the player's cap reaches 7 with the Tide
+// Reservoir fate boon.
 function growEnergy(g) {
-  g.me.maxEnergy = Math.min(6, g.me.maxEnergy + 1);
+  g.me.maxEnergy = Math.min(6 + (g.me.energyCapBonus || 0), g.me.maxEnergy + 1);
   g.opp.maxEnergy = Math.min(6, g.opp.maxEnergy + 1);
 }
 
@@ -232,8 +258,9 @@ function startTurn(p, rng) {
   drawCard(p, rng);
 }
 
-// Begin a new round: grow energy, refresh the player's turn and reveal
-// the Tidekeeper's next intent so the player can plan against it.
+// Begin a new round: grow energy, refresh the player's turn, reveal
+// the Tidekeeper's next intent and refresh its revealed card, so the
+// player can plan against both.
 function beginRound(g, rng) {
   g.round++;
   growEnergy(g);
@@ -241,6 +268,8 @@ function beginRound(g, rng) {
   g.turn = 'me';
   g.oppIntent = chooseTidekeeperIntent(g, rng);
   g.surgeArmed = g.oppIntent.id === 'surge';
+  g.revealedPlayed = false;
+  chooseRevealedCard(g);
 }
 
 if (typeof module !== 'undefined' && module.exports) {
